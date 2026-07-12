@@ -279,6 +279,28 @@ class Window(Container, Gtk.Window):
         self.present()
         return self.get_child().newtab(debugtab, cwd=cwd, profile=profile)
 
+    def split_to_tab(self, terminal):
+        """Move a terminal from a split into a new tab"""
+        maker = Factory()
+
+        if self.is_zoomed():
+            return
+
+        parent = terminal.get_parent()
+
+        if not maker.isinstance(parent, 'Paned'):
+            dbg('split_to_tab: terminal is not in a split')
+            return
+
+        parent.remove(terminal)
+        parent.hoover()
+
+        if not self.is_child_notebook():
+            maker.make('Notebook', window=self)
+
+        self.get_child().newtab(widget=terminal)
+        terminal.grab_focus()
+
     def on_delete_event(self, window, event, data=None):
         """Handle a window close request"""
         maker = Factory()

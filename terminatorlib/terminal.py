@@ -2061,6 +2061,9 @@ class Terminal(Gtk.VBox):
     def key_split_vert(self):
         self.emit('split-vert', self.get_cwd())
 
+    def key_split_to_tab(self):
+        self.get_toplevel().split_to_tab(self)
+
     def key_rotate_cw(self):
         self.emit('rotate-cw')
 

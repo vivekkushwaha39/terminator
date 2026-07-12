@@ -10,6 +10,7 @@ from .translation import _
 from .terminator import Terminator
 from .util import err, dbg, spawn_new_terminator
 from .config import Config
+from .factory import Factory
 from .prefseditor import PrefsEditor
 from . import plugin
 
@@ -208,6 +209,11 @@ class TerminalPopupMenu(object):
                 item.set_always_show_image(True)
             item.connect('activate', lambda x: terminal.emit('split-vert',
                 self.terminal.get_cwd()))
+            menu.append(item)
+
+            item = self.menu_item(Gtk.MenuItem, 'split_to_tab', _('Split to _Tab'))
+            item.connect('activate', lambda x: terminal.get_toplevel().split_to_tab(terminal))
+            item.set_sensitive(Factory().isinstance(terminal.get_parent(), 'Paned'))
             menu.append(item)
 
             item = self.menu_item(Gtk.MenuItem, 'new_tab', _('Open _Tab'))

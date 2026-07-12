@@ -164,6 +164,7 @@ DEFAULTS = {
             'resize_right'     : '<Shift><Control>Right',
             'move_tab_right'   : '<Shift><Control>Page_Down',
             'move_tab_left'    : '<Shift><Control>Page_Up',
+            'split_to_tab'     : '',
             'toggle_zoom'      : '<Shift><Control>x',
             'scaled_zoom'      : '<Shift><Control>z',
             'next_tab'         : '<Control>Page_Down',

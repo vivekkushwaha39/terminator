@@ -384,7 +384,18 @@ class Terminator(Borg):
 
             .terminator-terminal-window .notebook.header,
             .terminator-terminal-window notebook header {
-                background-color: @theme_bg_color; }
+                background-color: @theme_bg_color;
+                padding: 0; }
+
+            .terminator-terminal-window notebook tab {
+                padding: 1px 4px;
+                min-height: 0; }
+
+            .terminator-terminal-window notebook tab button {
+                padding: 0;
+                margin: 0 0 0 2px;
+                min-height: 0;
+                min-width: 0; }
 
             .terminator-terminal-window .pane-separator {
                 background-color: @theme_bg_color; }

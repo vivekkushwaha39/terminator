@@ -643,7 +643,7 @@ class TabLabel(Gtk.HBox):
             self.button = Gtk.Button()
         if not self.icon:
             self.icon = Gio.ThemedIcon.new_with_default_fallbacks("window-close-symbolic")
-            self.icon = Gtk.Image.new_from_gicon(self.icon, Gtk.IconSize.MENU)
+            self.icon = Gtk.Image.new_from_gicon(self.icon, Gtk.IconSize.SMALL_TOOLBAR)
 
         self.button.set_focus_on_click(False)
         self.button.set_relief(Gtk.ReliefStyle.NONE)
