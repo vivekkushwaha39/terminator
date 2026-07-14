@@ -207,6 +207,11 @@ class Terminator(Borg):
         if profile and self.config['always_split_with_profile']:
             terminal.force_set_profile(None, profile)
         window.add(terminal)
+        if not self.doing_layout:
+            # Wrap in a Notebook so the tab bar is always visible. During
+            # layout creation this is deferred to layout_done(), because
+            # window.create_layout() expects a bare terminal child.
+            maker.make('Notebook', window=window)
         window.show(True)
         terminal.spawn_child()
         terminal.emit('tab-change', 0)
@@ -328,11 +333,15 @@ class Terminator(Borg):
 
         for window in self.windows:
             if not window.is_child_notebook():
-                # For windows without a notebook ensure Terminal is visible and focused
+                # For windows without a notebook ensure Terminal is visible
+                # and focused, then wrap in a Notebook so the tab bar is
+                # always visible (deferred from new_window during layout)
                 if window_last_active_term_mapping[window]:
                     term = self.find_terminal_by_uuid(window_last_active_term_mapping[window].urn)
                     if term:
                         term.ensure_visible_and_focussed()
+                if len(window.get_children()) > 0:
+                    maker.make('Notebook', window=window)
 
         # Build list of new windows using prelayout list
         new_win_list = []

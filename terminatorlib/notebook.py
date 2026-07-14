@@ -92,6 +92,8 @@ class Notebook(Container, Gtk.Notebook):
         self.disconnect_child(widget)
         self.hoover()
         window.add(widget)
+        # Wrap in a Notebook so the tab bar is always visible
+        maker.make('Notebook', window=window)
 
         window.show_all()
 
@@ -450,18 +452,23 @@ class Notebook(Container, Gtk.Notebook):
                 dbg('Removing empty page: %d' % numpages)
                 self.remove_page(numpages)
 
-        if self.get_n_pages() == 1:
-            dbg('Last page, removing self')
-            child = self.get_nth_page(0)
-            self.remove_page(0)
-            parent = self.get_parent()
-            parent.remove(self)
+        # Prune stale per-tab zoom entries from the window
+        window = self.get_toplevel()
+        if hasattr(window, 'prune_zoom_data'):
+            window.prune_zoom_data()
+
+        # Keep the notebook alive even with a single tab so the tab bar
+        # stays visible. Only clean up when no pages remain at all.
+        if self.get_n_pages() == 0:
+            dbg('No pages remain, removing self')
             self.cnxids.remove_all()
-            parent.add(child)
+            parent = self.get_parent()
+            if parent:
+                parent.remove(self)
+                # The window has no child left; let it decide whether to die
+                if hasattr(parent, 'hoover'):
+                    parent.hoover()
             del(self)
-            # Find the last terminal in the new parent and give it focus
-            terms = parent.get_visible_terminals()
-            list(terms.keys())[-1].grab_focus()
 
     def page_num_descendant(self, widget):
         """Find the tabnum of the tab containing a widget at any level"""
@@ -581,6 +588,7 @@ class TabLabel(Gtk.HBox):
     label = None
     icon = None
     button = None
+    zoom_mark = None
 
     __gsignals__ = {
             'close-clicked': (GObject.SignalFlags.RUN_LAST, None,
@@ -600,6 +608,9 @@ class TabLabel(Gtk.HBox):
         self.label = EditableLabel(title)
         self.update_angle()
 
+        self.zoom_mark = Gtk.Label(label='⊞')
+        self.zoom_mark.set_no_show_all(True)
+        self.pack_start(self.zoom_mark, False, False, 0)
         self.pack_start(self.label, True, True, 0)
 
         self.update_button()
@@ -626,6 +637,15 @@ class TabLabel(Gtk.HBox):
 
     def edit(self):
         self.label.edit()
+
+    def set_zoom_mark(self, active):
+        """Show or hide the zoom indicator on this tab"""
+        if not self.zoom_mark:
+            return
+        if active:
+            self.zoom_mark.show()
+        else:
+            self.zoom_mark.hide()
 
     def update_button(self):
         """Update the state of our close button"""

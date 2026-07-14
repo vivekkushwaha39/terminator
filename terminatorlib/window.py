@@ -51,7 +51,7 @@ class Window(Container, Gtk.Window):
     last_active_term = None
     preventHide = None
 
-    zoom_data = None
+    _tab_zooms = None
 
     term_zoomed = False
     __gproperties__ = {
@@ -84,6 +84,7 @@ class Window(Container, Gtk.Window):
         self.title.update()
         
         self.preventHide = False
+        self._tab_zooms = []
 
         options = self.config.options_get()
         if options:
@@ -316,6 +317,12 @@ class Window(Container, Gtk.Window):
 
     def on_destroy_event(self, widget, data=None):
         """Handle window destruction"""
+        if self.isDestroyed:
+            # Re-entrant destroy: closing a terminal during teardown can
+            # emit 'destroy' again via hoover(). Make this idempotent so we
+            # don't deregister the window twice.
+            return
+        self.isDestroyed = True
         dbg('destroying self')
         for terminal in self.get_terminals():
             # Only for race condition, while closing a window with a single
@@ -329,7 +336,6 @@ class Window(Container, Gtk.Window):
             terminal.close()
         self.cnxids.remove_all()
         self.terminator.deregister_window(self)
-        self.isDestroyed = True
         self.destroy()
         del(self)
 
@@ -700,13 +706,47 @@ class Window(Container, Gtk.Window):
             widget.get_parent().resizeterm(widget, keyname)
 
     def is_zoomed(self):
-        """Return True if the window has a zoomed terminal, False otherwise"""
-        try:
-            # 'is True' just in case we get something that is not a boolean
-            return self.get_property('term_zoomed') is True
-        except TypeError:
-            err('failed to get "term_zoomed" property')
-        return False
+        """Return True if the current tab has a zoomed terminal"""
+        return self._find_zoom_data() is not None
+
+    def _notebook_child(self):
+        """Return our child if it is a Notebook, otherwise None"""
+        maker = Factory()
+        child = self.get_child()
+        if maker.isinstance(child, 'Notebook'):
+            return child
+        return None
+
+    def _zoom_tabnum(self, data):
+        """Return the tab number a zoom record belongs to, or -1"""
+        notebook = self._notebook_child()
+        if notebook is None:
+            return -1
+        return notebook.page_num_descendant(data['widget'])
+
+    def _find_zoom_data(self, widget=None, tabnum=None):
+        """Find the zoom record for a widget's tab, an explicit tab, or
+        the current tab. Returns None if that tab has no zoomed terminal."""
+        if not self._tab_zooms:
+            return None
+        notebook = self._notebook_child()
+        if notebook is None:
+            # No tabs, so at most one zoom can exist (Case C)
+            return self._tab_zooms[0]
+        if tabnum is None:
+            if widget is not None:
+                for data in self._tab_zooms:
+                    if data['widget'] is widget:
+                        return data
+                tabnum = notebook.page_num_descendant(widget)
+            else:
+                tabnum = notebook.get_current_page()
+        if tabnum < 0:
+            return None
+        for data in self._tab_zooms:
+            if self._zoom_tabnum(data) == tabnum:
+                return data
+        return None
 
     def zoom(self, widget, font_scale=True):
         """Zoom a terminal widget"""
@@ -718,52 +758,194 @@ class Window(Container, Gtk.Window):
             # so zooming is a no-op
             return
 
-        self.zoom_data = widget.get_zoom_data()
-        self.zoom_data['widget'] = widget
-        self.zoom_data['old_child'] = children[0]
-        self.zoom_data['font_scale'] = font_scale
+        data = widget.get_zoom_data()
+        data['widget'] = widget
+        data['old_child'] = children[0]
+        data['font_scale'] = font_scale
 
-        old_parent = self.zoom_data['old_parent']
+        old_parent = data['old_parent']
+        old_child = data['old_child']
+
+        if maker.isinstance(old_child, 'Notebook'):
+            # Each tab holds at most one zoomed terminal, but separate
+            # tabs may hold zooms in parallel
+            if self._find_zoom_data(
+                    tabnum=old_child.page_num_descendant(widget)) is not None:
+                dbg('tab already has a zoomed terminal, no-op')
+                return
+        elif self._tab_zooms:
+            # No notebook, so only a single zoom is possible
+            dbg('window already zoomed, no-op')
+            return
+
         if maker.isinstance(old_parent, 'Notebook'):
-            self.zoom_data['notebook_tabnum'] = old_parent.page_num(widget)
-            self.zoom_data['notebook_label'] = old_parent.get_tab_label(widget).get_label()
+            # Case A: terminal is already the sole content of its tab.
+            # Keep it in the notebook so the tab bar stays visible; zoom
+            # is purely a font-scale operation.
+            data['notebook_tabnum'] = old_parent.page_num(widget)
+            # newtab() wires zoom/maximise but not unzoom; wire it so the
+            # terminal can be un-zoomed while it stays in its notebook tab.
+            self.connect_child(widget, 'unzoom', self.unzoom)
+        elif maker.isinstance(old_child, 'Notebook'):
+            # Case B: terminal inside a Paned inside a notebook tab.
+            # Swap page content so the tab bar stays visible.
+            notebook = old_child
+            # old_parent may be a nested pane, so look for the tab that
+            # contains the terminal at any depth
+            tabnum = notebook.page_num_descendant(old_parent)
+            if tabnum == -1:
+                err('zoom: no notebook page contains %s, aborting zoom' % widget)
+                return
+            page = notebook.get_nth_page(tabnum)
+            data['notebook_tabnum'] = tabnum
+            data['notebook_page'] = page
+            tab_label = notebook.get_tab_label(page)
+            old_parent.remove(widget)           # disconnects paned's signal handlers
+            notebook.remove_page(tabnum)        # detach the tab's pane tree
+            notebook.insert_page(widget, tab_label, tabnum)
+            notebook.child_set_property(widget, 'tab-expand', True)
+            notebook.child_set_property(widget, 'tab-fill', True)
+            notebook.set_tab_reorderable(widget, True)
+            notebook.set_current_page(tabnum)
+            self._connect_zoom_signals(widget)  # restore window-level signal routing
+        else:
+            # Case C: no notebook — original behaviour
+            self.remove(old_child)
+            old_parent.remove(widget)
+            self.add(widget)
 
-        self.remove(self.zoom_data['old_child'])
-        old_parent.remove(widget)
-        self.add(widget)
+        self._tab_zooms.append(data)
         self.set_property('term_zoomed', True)
+        self._set_tab_zoom_mark(data.get('notebook_tabnum', -1), True)
 
         if font_scale:
-            widget.cnxids.new(widget, 'size-allocate', 
-                    widget.zoom_scale, self.zoom_data)
+            widget.cnxids.new(widget, 'size-allocate',
+                    widget.zoom_scale, data)
 
         widget.grab_focus()
 
+    def _connect_zoom_signals(self, widget):
+        """Connect window-level signal handlers to a zoomed terminal (Case B).
+        Mirrors window.add() signal setup without the GTK-level reparent."""
+        sigs = {
+            'close-term': self.closeterm,
+            'title-change': self.title.set_title,
+            'split-auto': self.split_auto,
+            'split-horiz': self.split_horiz,
+            'split-vert': self.split_vert,
+            'resize-term': self.resizeterm,
+            'unzoom': self.unzoom,
+            'tab-change': self.tab_change,
+            'group-all': self.group_all,
+            'group-all-toggle': self.group_all_toggle,
+            'ungroup-all': self.ungroup_all,
+            'group-win': self.group_win,
+            'group-win-toggle': self.group_win_toggle,
+            'ungroup-win': self.ungroup_win,
+            'group-tab': self.group_tab,
+            'group-tab-toggle': self.group_tab_toggle,
+            'ungroup-tab': self.ungroup_tab,
+            'move-tab': self.move_tab,
+            'tab-new': [self.tab_new, widget],
+            'navigate': self.navigate_terminal,
+            'rotate-cw': [self.rotate, True],
+            'rotate-ccw': [self.rotate, False],
+        }
+        for signal, handler in sigs.items():
+            args = []
+            if isinstance(handler, list):
+                args = handler[1:]
+                handler = handler[0]
+            self.connect_child(widget, signal, handler, *args)
+
     def unzoom(self, widget=None):
-        """Restore normal terminal layout"""
+        """Restore normal terminal layout for the zoomed terminal in
+        widget's tab (or the current tab if widget is None)."""
         maker = Factory()
 
-        if not self.is_zoomed():
-            # We're not zoomed anyway
+        data = self._find_zoom_data(widget=widget)
+        if data is None:
+            # This tab isn't zoomed
             dbg('not zoomed, no-op')
             return
 
-        widget = self.zoom_data['widget']
-        if self.zoom_data['font_scale']:
-            widget.vte.set_font(self.zoom_data['old_font'])
+        tabnum = self._zoom_tabnum(data)
+        self._set_tab_zoom_mark(tabnum, False)
 
-        self.remove(widget)
-        self.add(self.zoom_data['old_child'])
-        if maker.isinstance(self.zoom_data['old_parent'], 'Notebook'):
-            self.zoom_data['old_parent'].newtab(widget=widget, metadata={
-                'tabnum': self.zoom_data['notebook_tabnum'],
-                'label':  self.zoom_data['notebook_label']
-            })
+        widget = data['widget']
+        if data['font_scale']:
+            widget.vte.set_font(data['old_font'])
+
+        old_child = data['old_child']
+        old_parent = data['old_parent']
+
+        if maker.isinstance(old_parent, 'Notebook'):
+            # Case A: nothing structural was changed at zoom time — the
+            # terminal never left its notebook tab.
+            # Remove the unzoom handler we added in zoom()'s Case A.
+            self.cnxids.remove_signal(widget, 'unzoom')
+        elif maker.isinstance(old_child, 'Notebook'):
+            # Case B: restore paned into the tab, put terminal back in paned
+            notebook = old_child
+            self.disconnect_child(widget)       # remove window signal handlers
+            tabnum = notebook.page_num(widget)
+            tab_label = notebook.get_tab_label(widget)
+            # restore the tab's original pane tree (may be deeper than
+            # old_parent if the terminal was in a nested split)
+            page = data.get('notebook_page', old_parent)
+            notebook.remove_page(tabnum)
+            notebook.insert_page(page, tab_label, tabnum)
+            notebook.child_set_property(page, 'tab-expand', True)
+            notebook.child_set_property(page, 'tab-fill', True)
+            notebook.set_tab_reorderable(page, True)
+            old_parent.add(widget)              # reconnects paned's signal handlers
+            notebook.set_current_page(tabnum)
         else:
-            self.zoom_data['old_parent'].add(widget)
+            # Case C: no notebook — original behaviour
+            self.remove(widget)
+            self.add(old_child)
+            old_parent.add(widget)
+
         widget.grab_focus()
-        self.zoom_data = None
-        self.set_property('term_zoomed', False)
+        self._tab_zooms.remove(data)
+        self.set_property('term_zoomed', bool(self._tab_zooms))
+
+    def prune_zoom_data(self):
+        """Drop zoom records whose terminal has left the widget tree
+        (e.g. its tab was closed). Called after notebook cleanup."""
+        if not self._tab_zooms:
+            return
+        kept = []
+        for d in self._tab_zooms:
+            if d['widget'].get_toplevel() is self:
+                kept.append(d)
+            else:
+                # Drop any unzoom handler we wired for a Case A zoom so the
+                # signalman doesn't retain a stale connection (the widget may
+                # already be destroyed).
+                try:
+                    self.cnxids.remove_signal(d['widget'], 'unzoom')
+                except Exception:
+                    pass
+        self._tab_zooms = kept
+        self.set_property('term_zoomed', bool(self._tab_zooms))
+
+    def _set_tab_zoom_mark(self, tabnum, active):
+        """Set the zoom mark on a tab label, if we have a notebook"""
+        maker = Factory()
+        notebook = self.get_child()
+        if not maker.isinstance(notebook, 'Notebook'):
+            return
+        if tabnum < 0:
+            tabnum = notebook.get_current_page()
+        if tabnum < 0:
+            return
+        page = notebook.get_nth_page(tabnum)
+        if page is None:
+            return
+        label = notebook.get_tab_label(page)
+        if label is not None and hasattr(label, 'set_zoom_mark'):
+            label.set_zoom_mark(active)
 
     def rotate(self, widget, clockwise):
         """Rotate children in this window"""
@@ -911,40 +1093,30 @@ class Window(Container, Gtk.Window):
 
     def tab_change(self, widget, num=None):
         """Change to a specific tab"""
-        if self.is_zoomed():
-            self.unzoom()
-
         if num is None:
             err('must specify a tab to change to')
 
-        maker = Factory()
-        child = self.get_child()
-
-        if not maker.isinstance(child, 'Notebook'):
+        # A zoomed terminal now stays inside its own tab, so switching tabs
+        # is a plain page change — each tab keeps its own zoom state.
+        notebook = self._notebook_child()
+        if notebook is None:
             dbg('child is not a notebook, nothing to change to')
             return
 
+        # Resolve -1 (next) and -2 (prev) relative page numbers
         if num == -1:
-            # Go to the next tab
-            cur = child.get_current_page()
-            pages = child.get_n_pages()
-            if cur == pages - 1:
-                num = 0
-            else:
-                num = cur + 1
+            cur = notebook.get_current_page()
+            pages = notebook.get_n_pages()
+            num = 0 if cur == pages - 1 else cur + 1
         elif num == -2:
-            # Go to the previous tab
-            cur = child.get_current_page()
-            if cur > 0:
-                num = cur - 1
-            else:
-                num = child.get_n_pages() - 1
+            cur = notebook.get_current_page()
+            num = cur - 1 if cur > 0 else notebook.get_n_pages() - 1
 
-        child.set_current_page(num)
+        notebook.set_current_page(num)
         # Work around strange bug in gtk-2.12.11 and pygtk-2.12.1
         # Without it, the selection changes, but the displayed page doesn't
         # change
-        child.set_current_page(child.get_current_page())
+        notebook.set_current_page(notebook.get_current_page())
 
     def set_groups(self, new_group, term_list):
         """Set terminals in term_list to new_group"""
@@ -1209,14 +1381,7 @@ class WindowTitle(object):
 
     def update(self):
         """Update the title automatically"""
-        title = None
-
-        # FIXME: What the hell is this for?!
-        if self.forced:
-            title = self.text
-        else:
-            title = "%s" % self.text
-
+        title = self.text if self.forced else "%s" % self.text
         self.window.set_title(title)
 
 # vim: set expandtab ts=4 sw=4:
