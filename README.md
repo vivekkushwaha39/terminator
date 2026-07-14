@@ -19,6 +19,91 @@ In April of 2020 we started moving **`Terminator`** to GitHub. A new team wanted
 
 You can find the project on https://github.com/gnome-terminator/terminator
 
+## This fork: running in parallel with stock Terminator
+
+This is a modified fork of Terminator. It can be installed and run **side by
+side with a stock `terminator`** package without conflicting with it or
+sharing its settings.
+
+The reason a plain `./terminator` from a checkout can appear to "launch the
+installed version" is that stock Terminator uses a single hardcoded DBus name
+and a shared config directory (`~/.config/terminator`): if the installed
+daemon is already running, your process just hands its window request to it
+and exits. This fork adds three backward-compatible environment overrides
+(defaults are unchanged, so stock behavior is preserved):
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `TERMINATOR_DBUS_BASE` | DBus bus name | `net.tenshu.Terminator2` |
+| `TERMINATOR_DBUS_PATH` | DBus object path | `/net/tenshu/Terminator2` |
+| `TERMINATOR_CONFIG_DIR_NAME` | config dir name under `$XDG_CONFIG_HOME` | `terminator` |
+
+### Quick check (no install)
+
+Run the fork's own code directly, without touching any installed copy:
+
+    ./terminator -u
+
+### Parallel install (`terminator-dev`)
+
+The `dev/` directory ships a lightweight installer (no build tooling
+required, fully reversible). It gives the fork a distinct DBus name, its own
+config dir (`~/.config/terminator-dev`), a `terminator-dev` wrapper, a
+`Terminator (dev)` desktop entry, and an `x-terminal-emulator` alternative:
+
+    sudo ./dev/install-dev.sh        # system-wide (/usr/local, update-alternatives)
+    ./dev/install-dev.sh --user      # per-user (~/.local, no root needed)
+
+    terminator-dev                   # runs THIS checkout, isolated settings
+
+    sudo ./dev/uninstall-dev.sh      # reverse it (add --purge to drop the config dir)
+
+To make it your default terminal: `sudo update-alternatives --config x-terminal-emulator`
+
+### Building a `.deb` (`terminator-dev`)
+
+The `debian/` directory builds a renamed package that coexists with the stock
+`terminator` package — the app is bundled privately under
+`/usr/share/terminator-dev/`, so there are **zero file conflicts**.
+
+**1. Get the repo onto the machine**
+
+    git clone <your-fork-url> terminator
+    cd terminator
+
+**2. Install the build tooling (one-time)**
+
+    sudo apt update
+    sudo apt install devscripts debhelper dh-python gettext build-essential
+
+`devscripts`/`build-essential` provide `dpkg-buildpackage`; `debhelper (>= 13)`,
+`dh-python`, and `gettext` are the declared `Build-Depends`.
+
+**3. Build the package** (from the repo root, i.e. the dir containing `debian/`)
+
+    dpkg-buildpackage -us -uc -b
+
+`-us -uc` skips signing (no GPG key needed) and `-b` builds binary-only. The
+package is written **one directory up**:
+
+    ls ../terminator-dev_2.1.5+dev1_all.deb
+
+**4. Install it** (use `apt`, not `dpkg -i`, so runtime deps are pulled in)
+
+    sudo apt install ../terminator-dev_2.1.5+dev1_all.deb
+
+**5. Run it**
+
+    terminator-dev        # or pick "Terminator (dev)" from the app menu
+
+If the build reports missing build-dependencies, list them with
+`dpkg-checkbuilddeps`, `sudo apt install` those, and re-run step 3. If you'd
+rather not build a package at all, use `./dev/install-dev.sh` (above) for the
+same parallel result with no build tooling.
+
+> **Note:** The `-dev` suffix here means "development/fork build", not the
+> Debian convention of shipping development headers.
+
 ## Installing
 
 Terminator is available for most (if not all) Linux distributions from the distribution's repository of binary packages.  It is also available on FreeBSD.   Please search your repository for `terminator`  If you want to find information on how to enable an updated package repository for your OS, build from source, or want to run the bleeding-edge master version, you can follow the instructions in [INSTALL.md](https://github.com/gnome-terminator/terminator/blob/master/INSTALL.md)

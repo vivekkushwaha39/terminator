@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Terminator (dev)
+GenericName=Terminal
+Comment=Modified Terminator fork running in parallel with stock Terminator
+TryExec=@EXEC@
+Exec=@EXEC@
+Icon=@ICON@
+Type=Application
+Categories=GNOME;GTK;Utility;TerminalEmulator;System;
+StartupNotify=true
+StartupWMClass=Terminator-dev
+Keywords=terminal;shell;prompt;command;commandline;
+X-KDE-SubstituteUID=false

@@ -207,7 +207,14 @@ def get_system_config_dir():
                 if os.path.isdir(sysconfdir):
                     system_config_dir = sysconfdir
                     break
-    return(os.path.join(system_config_dir,'terminator'))
+    return(os.path.join(system_config_dir, get_config_dir_name()))
+
+def get_config_dir_name():
+    """The leaf directory name used under the XDG config dirs. Defaults to
+    'terminator' but can be overridden (e.g. by a parallel dev fork) via the
+    TERMINATOR_CONFIG_DIR_NAME environment variable so it keeps its settings
+    separate from a stock Terminator install."""
+    return os.environ.get('TERMINATOR_CONFIG_DIR_NAME', 'terminator')
 
 def get_config_dir():
     """Expand all the messy nonsense for finding where ~/.config/terminator
@@ -218,7 +225,7 @@ def get_config_dir():
         configdir = os.path.join(os.path.expanduser('~'), '.config')
 
     dbg('Found config dir: %s' % configdir)
-    return(os.path.join(configdir, 'terminator'))
+    return(os.path.join(configdir, get_config_dir_name()))
 
 def dict_diff(reference, working):
     """Examine the values in the supplied working set and return a new dict

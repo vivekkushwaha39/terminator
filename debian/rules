@@ -1,0 +1,61 @@
+#!/usr/bin/make -f
+# Build terminator-dev: a parallel, privately-bundled install of the Terminator
+# fork that coexists with the stock terminator package. We deliberately do NOT
+# use pybuild/setup.py (which would drop terminatorlib into dist-packages and
+# clash with the stock package). Instead the whole app is copied under
+# /usr/share/terminator-dev and driven by a small wrapper.
+
+export DH_VERBOSE = 1
+
+PKG  = terminator-dev
+DEST = debian/$(PKG)
+APP  = $(DEST)/usr/share/$(PKG)
+
+%:
+	dh $@ --buildsystem=none
+
+# Nothing to configure/build/test for a bundled tree.
+override_dh_auto_configure:
+override_dh_auto_build:
+override_dh_auto_test:
+
+override_dh_auto_install:
+	# 1. Bundle the application privately (launcher + library + data).
+	install -d $(APP)
+	cp -a terminator terminatorlib data $(APP)/
+	find $(APP) -type d -name '__pycache__' -prune -exec rm -rf {} + || true
+	find $(APP) -type f -name '*.py[co]' -delete || true
+
+	# 2. Wrapper binary that stamps the distinct identity, then launches the
+	#    bundled code with an explicit interpreter.
+	install -d $(DEST)/usr/bin
+	printf '%s\n' \
+	  '#!/bin/sh' \
+	  '# terminator-dev: parallel Terminator fork (see /usr/share/terminator-dev)' \
+	  'export TERMINATOR_DBUS_BASE="net.tenshu.TerminatorDev"' \
+	  'export TERMINATOR_DBUS_PATH="/net/tenshu/TerminatorDev"' \
+	  'export TERMINATOR_CONFIG_DIR_NAME="terminator-dev"' \
+	  'exec python3 /usr/share/terminator-dev/terminator "$$@"' \
+	  > $(DEST)/usr/bin/terminator-dev
+	chmod 755 $(DEST)/usr/bin/terminator-dev
+
+	# 3. Desktop entry (unique name -> no clash, shows in KDE/GNOME menus).
+	install -d $(DEST)/usr/share/applications
+	sed -e 's|@EXEC@|/usr/bin/terminator-dev|g' \
+	    -e 's|@ICON@|terminator-dev|g' \
+	    dev/terminator-dev.desktop.in \
+	    > $(DEST)/usr/share/applications/terminator-dev.desktop
+
+	# 4. Icons, renamed to the app id so they never collide with the stock ones.
+	set -e; for f in data/icons/hicolor/*/apps/terminator.svg \
+	                 data/icons/hicolor/*/apps/terminator.png; do \
+	  [ -f "$$f" ] || continue; \
+	  sz=$$(basename $$(dirname $$(dirname $$f))); \
+	  ext=$${f##*.}; \
+	  install -d $(DEST)/usr/share/icons/hicolor/$$sz/apps; \
+	  cp $$f $(DEST)/usr/share/icons/hicolor/$$sz/apps/terminator-dev.$$ext; \
+	done
+
+override_dh_fixperms:
+	dh_fixperms
+	chmod 755 $(DEST)/usr/share/$(PKG)/terminator

@@ -2,6 +2,7 @@
 # GPL v2 only
 """ipc.py - DBus server and API calls"""
 
+import os
 import sys
 import hashlib
 from gi.repository import Gdk
@@ -23,8 +24,11 @@ if not CONFIG['dbus']:
     dbg('dbus disabled')
     raise ImportError
 
-BUS_BASE = 'net.tenshu.Terminator2'
-BUS_PATH = '/net/tenshu/Terminator2'
+# Allow a parallel build (e.g. a dev fork) to claim a distinct DBus identity so
+# it never hands off to a stock Terminator daemon. Defaults to the stock values
+# so normal installs are completely unaffected.
+BUS_BASE = os.environ.get('TERMINATOR_DBUS_BASE', 'net.tenshu.Terminator2')
+BUS_PATH = os.environ.get('TERMINATOR_DBUS_PATH', '/net/tenshu/Terminator2')
 try:
     # Try and include the X11 display name in the dbus bus name
     DISPLAY = Gdk.get_display().partition('.')[0]

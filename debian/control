@@ -1,0 +1,42 @@
+Source: terminator-dev
+Section: x11
+Priority: optional
+Maintainer: Vivek Kushwaha <vivekkushwaha39@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               gettext
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/gnome-terminator/terminator
+
+Package: terminator-dev
+Architecture: all
+Depends: ${misc:Depends},
+         python3:any,
+         python3-cairo,
+         python3-configobj,
+         python3-dbus,
+         python3-gi,
+         python3-gi-cairo,
+         python3-psutil,
+         gir1.2-glib-2.0,
+         gir1.2-gtk-3.0,
+         gir1.2-pango-1.0,
+         gir1.2-vte-2.91,
+         gsettings-desktop-schemas
+Recommends: default-dbus-session-bus | dbus-session-bus,
+            gir1.2-keybinder-3.0,
+            gir1.2-notify-0.7,
+            xdg-utils
+Provides: x-terminal-emulator
+Description: multiple GNOME terminals in one window (parallel dev build)
+ Terminator is a tool for arranging terminals. It is inspired by programs
+ such as gnome-multi-term, quadkonsole, etc. in that the main focus is
+ arranging terminals in grids (tabs is the most common default method,
+ which Terminator also supports).
+ .
+ This package installs a modified fork of Terminator as "terminator-dev" so
+ it runs in parallel with the stock terminator package. It uses a distinct
+ DBus name and its own configuration directory (~/.config/terminator-dev),
+ ships its own desktop entry, and registers itself as an alternative for
+ x-terminal-emulator. The application is bundled privately under
+ /usr/share/terminator-dev so it never conflicts with the stock package.

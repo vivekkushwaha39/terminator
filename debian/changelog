@@ -1,0 +1,8 @@
+terminator-dev (2.1.5+dev1) unstable; urgency=medium
+
+  * Local parallel build of the Terminator fork, packaged as terminator-dev to
+    coexist with the stock terminator package (distinct DBus name, private
+    /usr/share/terminator-dev tree, own config dir, x-terminal-emulator
+    alternative).
+
+ -- Vivek Kushwaha <vivekkushwaha39@gmail.com>  Wed, 15 Jul 2026 00:17:00 +0530
